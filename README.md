@@ -1,24 +1,27 @@
 
-# Mini Redis — Java
+# Mini Redis Server in Java
 
-A lightweight, Redis-inspired key-value server built from scratch using Java.
+A lightweight, Redis-inspired in-memory key-value server built using Java 21 and TCP sockets.
 
 ## Features
 
-- TCP client-server communication using Java Sockets
-- RESP protocol parsing
+- TCP client-server communication
+- RESP command parsing
 - PING, SET, GET, DEL and EXISTS commands
-- TTL-based key expiration
-- Multithreaded client handling
-- File-based data persistence
-- Shared locking for thread safety
+- Key expiration using TTL
+- Multiple client connections using Java threads
+- Thread-safe database operations using synchronization
+- File-based persistence using Base64 encoding
+- Data restoration after server restart
+- Automated testing using JUnit 5
 
 ## Tech Stack
 
 - Java 21
 - TCP Sockets
-- Java Threads
-- HashMap
+- Java Collections (HashMap)
+- Multithreading
+- JUnit 5
 - RESP Protocol
 
 ## Project Structure
@@ -26,7 +29,13 @@ A lightweight, Redis-inspired key-value server built from scratch using Java.
 mini-redis/
 ├── src/
 │   ├── Main.java
-│   └── RespParser.java
+│   ├── RespParser.java
+│   └── RedisCommands.java
+├── test/
+│   ├── RespParserTest.java
+│   ├── RedisCommandsTest.java
+│   └── ConcurrencyTest.java
+├── lib/
 ├── data/
 ├── out/
 ├── .gitignore
@@ -37,7 +46,6 @@ mini-redis/
 ### 1. Compile
 
 ```bash
-mkdir -p out
 javac -d out src/*.java
 ```
 
@@ -47,23 +55,43 @@ javac -d out src/*.java
 java -cp out Main
 ```
 
-### 3. Connect using Netcat
-
-```bash
-nc localhost 6379
-```
+Server runs on port 6379.
 
 ## Supported Commands
 
 | Command | Description |
 |---|---|
-| PING | Test server connection |
-| SET key value | Store a value |
-| GET key | Retrieve a value |
-| DEL key | Delete a key |
-| EXISTS key | Check if a key exists |
-| SET key value EX seconds | Store a value with expiry |
+| PING | Checks server connection |
+| SET key value | Stores a value |
+| SET key value EX seconds | Stores a value with expiry |
+| GET key | Retrieves a value |
+| DEL key | Deletes a key |
+| EXISTS key | Checks whether a key exists |
+
+## Testing
+
+JUnit Platform Console Standalone is used for automated tests.
+
+### Compile tests
+
+```bash
+javac -cp "lib/junit-platform-console-standalone-1.11.4.jar" -d out src/*.java test/*.java
+```
+
+### Run all tests
+
+```bash
+java -jar lib/junit-platform-console-standalone-1.11.4.jar execute --class-path out --scan-class-path
+```
 
 ## Learning Outcomes
 
-Built to understand TCP networking, client-server architecture, protocol parsing, multithreading, concurrency and file persistence.
+This project helped explore:
+
+- TCP networking and client-server architecture
+- RESP protocol parsing
+- Java multithreading
+- Thread synchronization
+- Key expiration and TTL
+- File persistence
+- Unit testing with JUnit
