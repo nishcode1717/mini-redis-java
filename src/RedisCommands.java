@@ -1,6 +1,7 @@
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.util.HashMap;
 import java.util.Base64;
 
@@ -11,6 +12,17 @@ public class RedisCommands {
 
     static final Object lock = new Object();
 
+    static Path storageFile =
+            Paths.get("data", "redis-data.txt");
+
+    static void setStorageFile(Path path) {
+        storageFile = path;
+    }
+
+    static void resetStorageFile() {
+        storageFile = Paths.get("data", "redis-data.txt");
+    }
+
     public static String execute(
             String operation, String key, String value) {
 
@@ -19,8 +31,41 @@ public class RedisCommands {
             if (operation.equals("SET")) {
                 database.put(key, value);
                 expiry.remove(key);
-
                 return saveAndRespond();
+            }
+
+            // INCR command
+            if (operation.equals("INCR")) {
+
+                checkExpiry(key);
+
+                String currentValue = database.get(key);
+
+                long number = 0;
+
+                if (currentValue != null) {
+                    try {
+                        number = Long.parseLong(currentValue);
+                    } catch (NumberFormatException e) {
+                        return "-ERR value is not an integer\r\n";
+                    }
+                }
+
+                if (number == Long.MAX_VALUE) {
+                    return "-ERR increment would overflow\r\n";
+                }
+
+                number++;
+
+                database.put(key, String.valueOf(number));
+
+                String response = saveAndRespond();
+
+                if (response.startsWith("-ERR")) {
+                    return response;
+                }
+
+                return ":" + number + "\r\n";
             }
 
             if (operation.equals("GET")) {
@@ -33,14 +78,14 @@ public class RedisCommands {
                 }
 
                 int length =
-                    result.getBytes(StandardCharsets.UTF_8).length;
+                        result.getBytes(StandardCharsets.UTF_8).length;
 
                 return "$" + length + "\r\n" + result + "\r\n";
             }
 
             if (operation.equals("DEL")) {
                 int removed =
-                    database.remove(key) != null ? 1 : 0;
+                        database.remove(key) != null ? 1 : 0;
 
                 expiry.remove(key);
 
@@ -57,8 +102,8 @@ public class RedisCommands {
                 checkExpiry(key);
 
                 return database.containsKey(key)
-                    ? ":1\r\n"
-                    : ":0\r\n";
+                        ? ":1\r\n"
+                        : ":0\r\n";
             }
         }
 
@@ -73,8 +118,8 @@ public class RedisCommands {
             database.put(key, value);
 
             expiry.put(
-                key,
-                System.currentTimeMillis() + seconds * 1000
+                    key,
+                    System.currentTimeMillis() + seconds * 1000
             );
 
             return saveAndRespond();
@@ -93,7 +138,7 @@ public class RedisCommands {
     static void checkExpiry(String key) {
 
         if (expiry.containsKey(key) &&
-            System.currentTimeMillis() >= expiry.get(key)) {
+                System.currentTimeMillis() >= expiry.get(key)) {
 
             database.remove(key);
             expiry.remove(key);
@@ -102,60 +147,90 @@ public class RedisCommands {
                 saveData();
             } catch (IOException e) {
                 System.out.println(
-                    "Could not save expired key removal!"
+                        "Could not save expired key removal!"
                 );
             }
         }
     }
 
+    // Atomic file persistence
     static void saveData() throws IOException {
 
-        File directory = new File("data");
-        directory.mkdirs();
+        Path absolutePath = storageFile.toAbsolutePath();
+        Path parent = absolutePath.getParent();
 
-        try (BufferedWriter writer = new BufferedWriter(
-                new FileWriter(
-                    "data/redis-data.txt",
-                    StandardCharsets.UTF_8))) {
+        Files.createDirectories(parent);
 
-            for (String key : database.keySet()) {
+        Path tempFile = Files.createTempFile(
+                parent,
+                "redis-data-",
+                ".tmp"
+        );
 
-                String encodedKey =
-                    Base64.getEncoder().encodeToString(
-                        key.getBytes(StandardCharsets.UTF_8)
+        try {
+
+            try (BufferedWriter writer = Files.newBufferedWriter(
+                    tempFile,
+                    StandardCharsets.UTF_8)) {
+
+                for (String key : database.keySet()) {
+
+                    String encodedKey =
+                            Base64.getEncoder().encodeToString(
+                                    key.getBytes(StandardCharsets.UTF_8)
+                            );
+
+                    String encodedValue =
+                            Base64.getEncoder().encodeToString(
+                                    database.get(key).getBytes(StandardCharsets.UTF_8)
+                            );
+
+                    long expiryTime =
+                            expiry.getOrDefault(key, 0L);
+
+                    writer.write(
+                            encodedKey + "\t" +
+                            encodedValue + "\t" +
+                            expiryTime
                     );
 
-                String encodedValue =
-                    Base64.getEncoder().encodeToString(
-                        database.get(key).getBytes(StandardCharsets.UTF_8)
-                    );
+                    writer.newLine();
+                }
+            }
 
-                long expiryTime =
-                    expiry.getOrDefault(key, 0L);
-
-                writer.write(
-                    encodedKey + "\t" +
-                    encodedValue + "\t" +
-                    expiryTime
+            try {
+                Files.move(
+                        tempFile,
+                        absolutePath,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING
                 );
 
-                writer.newLine();
+            } catch (AtomicMoveNotSupportedException e) {
+
+                Files.move(
+                        tempFile,
+                        absolutePath,
+                        StandardCopyOption.REPLACE_EXISTING
+                );
             }
+
+        } finally {
+            Files.deleteIfExists(tempFile);
         }
     }
 
     public static void loadData() throws IOException {
 
-        File file = new File("data/redis-data.txt");
-
-        if (!file.exists()) {
+        if (!Files.exists(storageFile)) {
             return;
         }
 
         synchronized (lock) {
 
-            try (BufferedReader reader = new BufferedReader(
-                    new FileReader(file, StandardCharsets.UTF_8))) {
+            try (BufferedReader reader = Files.newBufferedReader(
+                    storageFile,
+                    StandardCharsets.UTF_8)) {
 
                 String line;
 
@@ -169,22 +244,22 @@ public class RedisCommands {
 
                     try {
                         String key =
-                            new String(
-                                Base64.getDecoder().decode(parts[0]),
-                                StandardCharsets.UTF_8
-                            );
+                                new String(
+                                        Base64.getDecoder().decode(parts[0]),
+                                        StandardCharsets.UTF_8
+                                );
 
                         String value =
-                            new String(
-                                Base64.getDecoder().decode(parts[1]),
-                                StandardCharsets.UTF_8
-                            );
+                                new String(
+                                        Base64.getDecoder().decode(parts[1]),
+                                        StandardCharsets.UTF_8
+                                );
 
                         long expiryTime =
-                            Long.parseLong(parts[2]);
+                                Long.parseLong(parts[2]);
 
                         if (expiryTime == 0 ||
-                            System.currentTimeMillis() < expiryTime) {
+                                System.currentTimeMillis() < expiryTime) {
 
                             database.put(key, value);
 
@@ -195,7 +270,7 @@ public class RedisCommands {
 
                     } catch (IllegalArgumentException e) {
                         System.out.println(
-                            "Skipping invalid saved record."
+                                "Skipping invalid saved record."
                         );
                     }
                 }

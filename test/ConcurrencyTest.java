@@ -1,10 +1,40 @@
 
 import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
 import java.util.concurrent.*;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 class ConcurrencyTest {
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeEach
+    void setUp() {
+        synchronized (RedisCommands.lock) {
+            RedisCommands.database.clear();
+            RedisCommands.expiry.clear();
+
+            RedisCommands.setStorageFile(
+                tempDir.resolve("concurrency-test-data.txt")
+            );
+        }
+    }
+
+    @AfterEach
+    void tearDown() {
+        synchronized (RedisCommands.lock) {
+            RedisCommands.database.clear();
+            RedisCommands.expiry.clear();
+
+            RedisCommands.resetStorageFile();
+        }
+    }
 
     @Test
     void shouldHandleMultipleClients() throws Exception {

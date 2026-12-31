@@ -76,7 +76,8 @@ public class Main {
                 } else if (command.size() == 2 &&
                     (operation.equals("GET") ||
                      operation.equals("DEL") ||
-                     operation.equals("EXISTS"))) {
+                     operation.equals("EXISTS") ||
+                     operation.equals("INCR"))) {
 
                     response = RedisCommands.execute(
                         operation, command.get(1), null

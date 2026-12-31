@@ -1,16 +1,37 @@
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class RedisCommandsTest {
 
+    @TempDir
+    Path tempDir;
+
     @BeforeEach
-    void clearDatabase() {
+    void setUp() {
         synchronized (RedisCommands.lock) {
             RedisCommands.database.clear();
             RedisCommands.expiry.clear();
+
+            RedisCommands.setStorageFile(
+                tempDir.resolve("test-redis-data.txt")
+            );
+        }
+    }
+
+    @AfterEach
+    void tearDown() {
+        synchronized (RedisCommands.lock) {
+            RedisCommands.database.clear();
+            RedisCommands.expiry.clear();
+
+            RedisCommands.resetStorageFile();
         }
     }
 
@@ -88,6 +109,53 @@ class RedisCommandsTest {
         assertEquals(
             ":0\r\n",
             RedisCommands.execute("EXISTS", "unknown", null)
+        );
+    }
+
+    // INCR tests
+
+    @Test
+    void shouldIncrementValue() {
+        RedisCommands.execute("SET", "counter", "5");
+
+        assertEquals(
+            ":6\r\n",
+            RedisCommands.execute("INCR", "counter", null)
+        );
+    }
+
+    @Test
+    void shouldCreateKeyWithOneWhenMissing() {
+        assertEquals(
+            ":1\r\n",
+            RedisCommands.execute("INCR", "counter", null)
+        );
+
+        assertEquals("1", RedisCommands.database.get("counter"));
+    }
+
+    @Test
+    void shouldRejectNonIntegerValue() {
+        RedisCommands.execute("SET", "name", "Alice");
+
+        assertEquals(
+            "-ERR value is not an integer\r\n",
+            RedisCommands.execute("INCR", "name", null)
+        );
+    }
+
+    @Test
+    void shouldPreserveTTLWhenIncrementing() {
+        RedisCommands.setWithExpiry("counter", "5", 60);
+
+        long originalExpiry =
+            RedisCommands.expiry.get("counter");
+
+        RedisCommands.execute("INCR", "counter", null);
+
+        assertEquals(
+            originalExpiry,
+            RedisCommands.expiry.get("counter")
         );
     }
 }
